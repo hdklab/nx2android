@@ -1,6 +1,41 @@
 # Rules for AI agents in this repository
 
-Every coding agent reads this file: Codex, Hermes Agent and others load it by itself, and Claude Code through `CLAUDE.md`, which imports it. The skills in `.claude/skills/` (nx2android-dev, switch-android-port) hold the full guide; an agent that does not load them by itself reads the matching `SKILL.md` before such work. These rules hold in every session, with or without a skill, on Windows, macOS and Linux. Facts about one PC (its download folder, OS quirks, device) go in a git-ignored `CLAUDE.local.md` beside this file: Claude Code loads it by itself, and any other agent reads it at the start of a session if it exists. Nothing here depends on one PC.
+Every coding agent reads this file: Codex, Hermes Agent and others load it by itself, and Claude Code through `CLAUDE.md`, which imports it. The skills in `.claude/skills/` (nx2android-dev, switch-android-port) hold the full guide; an agent that does not load them by itself reads the matching `SKILL.md` before such work. These rules hold in every session, with or without a skill, on Windows, macOS and Linux. Facts about one PC (its download folder, OS quirks, device) go in a git-ignored `CLAUDE.local.md` beside this file: Claude Code loads it by itself, and any other agent reads it at the start of a session if it exists. Nothing here depends on one PC: a PC that has no `CLAUDE.local.md` gets one. `docs/ARCHITECTURE.md` is the contract for the layers; read it before a core change and keep it true.
+
+## Setup and commands
+
+Python 3.11+; `python -m pip install -r requirements.txt` (PySide6 only for the GUI; the CLI runs without it). `python -m porter tools --download` fetches the NDK r27c, .NET SDK 10 and platform-tools into the git-ignored `tools/`, which only the main checkout holds; `prod.keys` is the player's own.
+
+- `python -m porter doctor` — tools and keys check before anything else.
+- `python -m porter profiles` / `inspect <folder>` — what can be ported, and what a dump holds.
+- `python -m porter port "<game folder>" -k "<prod.keys>" [--install] [--jobs N] [--experimental] [-o <out>]` — the pipeline; `--experimental` for a game with no profile.
+- `python -m porter install <App>-data [--apk <apk>] [--romfs-at <device folder>]`, `saves list|export|import <folder>`, `driver <libvulkan.so>|--system --package <pkg>`, `host --package <pkg>` — work on a port already on the device, without the game files.
+- `python -m gui` — the desktop app; it only runs `python -m porter` and draws its JSON events.
+
+Tests: `python -m unittest discover tests` (154 test modules plus the C harnesses); one module with `python -m unittest tests.test_dirty_swap` or `python -m unittest discover tests -p 'test_dirty_swap.py'`.
+
+- The C harnesses compile code cut out of the production sources with `tests/csrc.py`; they skip without a POSIX compiler (`CC`, then `cc`, then `clang`) or, for the Vulkan ones, NDK headers (`ANDROID_NDK_HOME` when not found). `test_gui_*` skip without PySide6. A Windows PC without a POSIX compiler therefore hides about 150 of them: `.github/workflows/tests.yml` (Linux with gcc and with clang, macOS, Windows with MinGW, plus an NDK host build in debug and release) is the authority before merging.
+- `tests/arch_rules.py` (part of the suite) enforces ARCHITECTURE.md's layer rules.
+
+Host build alone (seconds, no game files): `python nxnative/dm/android/build.py --game <title ID> --ndk <NDK> --out <dir> --lib [--release] [--jobs N]`.
+Shader-translator change: `python devtools/shader_corpus.py record` on main, then `check` on the change (`--sample N` for a quick look).
+Bundle: `python packaging/build_bundle.py`; on Windows `python packaging/build_bootloader.py` first.
+Commit hook: `git config core.hooksPath .githooks`; `.githooks/commit_msg.py` refuses a message that is not Conventional Commits (header line at most 100 characters).
+
+## Where the pieces live
+
+`gui/` → `porter/` → `nxnative/`.
+
+- `porter/`: the headless stages (extract → rewrite → shaders → host → apk → data pack → install), the toolchain check, the profile registry, installing over adb. It reuses `nxnative/scripts/build_ipa_from_nsp.py` by import, not copy. A porter option is a `porter/pipeline.py` `Options` field plus a `porter port` argument of the same name.
+- `nxnative/dm/{host,gfx,tools,third_party}`: core shared with iOS; Android differences go behind `DM_ANDROID` / `__APPLE__` / `DM_TARGET`.
+- `nxnative/dm/android/`: the Android runtime — Vulkan backend (`gfx_vk_*`), `gl_android.c` for GL games, the NativeActivity front end (gamepad, pause menu, saves, text entry, haptics, audio), `build.py`, `apk/mkapk.py`, the Vulkan shader bundle (`tools/shader_vk.py`, `tools/dmsv.py`), `tools/android_profile.py`, `overlay_default.tsv`, `themes/`.
+- `nxnative/dm/games/<title ID>/`: profiles are data only — `game.tsv`, `android.tsv`, shader tables, `patches.py`, `fps_locks.tsv`, `ue_malloc.tsv`. `build.py` compiles them into `game_profile.h` / `android_profile.h`.
+- `packaging/`: the PyInstaller bundle; `nx2android.py` is both the GUI and the Python the engine's tools run with.
+- `devtools/`: device bring-up scripts (`device.json` or `NX2A_DEVICE` names the device), the shared CJK font, the shader corpus. `probes/`, `RESEARCH.md`: the original on-device feasibility study.
+
+Profile or core? A game-specific constant, default, package name, device need or gamepad position is a profile key. Anything true of Horizon, NVN, Vulkan, an engine version or a device is a core rule that must hold for every game; a per-game branch in code is never the answer. Unknown symptom on the device (flicker, crash, refused submission, stutter) → the switch-android-port skill; new profile or core change → the nx2android-dev skill.
+
+Generated docs: never hand-edit `README.md`'s Games table, a game page's facts block or `docs/PORT_CHECKLIST.md`'s ticks; edit the profile's `android.tsv` and run `python docs/gen_tables.py` (`--check` reports; `tests/test_docs_tables.py` runs it).
 
 ## Game files go only in `.gamedump/`
 
