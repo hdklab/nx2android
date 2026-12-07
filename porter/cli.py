@@ -65,12 +65,23 @@ def _parser():
                     help='GB (0-48) of extra guest address space (the alias region) for a game with virtual address memory, for a game whose log shows '
                          '"AllocateAddressRegion refused (0x1803)" before it crashes; it uses no memory (default: 8 for a game version the profile was not '
                          'brought up on, none for one it was)')
+    po.add_argument('--bundle', action='store_true', help='also pack the APK and the data pack into one file (<App>.nx2a), which `porter install` reads as a single file')
     _romfs_at(po, 'with --install: ')
     po.add_argument('--jobs', type=int, default=os.cpu_count() or 8)
     po.add_argument('--progress', default='auto', choices=('auto', 'bar', 'lines', 'json', 'off'), help='json: one JSON event per line, for the GUI')
-    ins = sub.add_parser('install', help='install a port made earlier'); ins.add_argument('data', help='the data pack folder (<App>-data)'); ins.add_argument('--apk', help='the APK (default: <App>.apk beside the pack)')
+    ins = sub.add_parser('install', help='install a port made earlier'); ins.add_argument('data', help='the data pack folder (<App>-data), or the one-file port (<App>.nx2a)'); ins.add_argument('--apk', help='the APK (default: <App>.apk beside the pack; a one-file port holds it)')
     ins.add_argument('--device', default=''); ins.add_argument('--replace-signer', action='store_true'); ins.add_argument('--progress', default='auto', choices=('auto', 'bar', 'lines', 'json', 'off'))
     _romfs_at(ins)
+    bu = sub.add_parser('bundle', help='pack an APK and a data pack made earlier into one file (<App>.nx2a), which porter install reads')
+    bu.add_argument('apk', help='the APK (<App>.apk)'); bu.add_argument('data', help='the data pack folder (<App>-data)')
+    bu.add_argument('-o', '--out', help='the one file (default: <App>.nx2a beside the data pack)')
+    bu.add_argument('--progress', default='auto', choices=('auto', 'bar', 'lines', 'json', 'off'))
+    li = sub.add_parser('library', help='the one-file ports (.nx2a) downloaded on the phone (Quark), and install one')
+    li.add_argument('--install', metavar='PATH', help='install this .nx2a from the device')
+    li.add_argument('--folder', action='append', default=[], help='a folder on the device to scan (default: the Quark download folders, then Download)')
+    li.add_argument('--device', default=''); li.add_argument('--replace-signer', action='store_true'); li.add_argument('--json', action='store_true')
+    _romfs_at(li)
+    li.add_argument('--progress', default='auto', choices=('auto', 'bar', 'lines', 'json', 'off'))
     dv = sub.add_parser('devices', help='the devices adb sees'); dv.add_argument('--json', action='store_true')
     t = sub.add_parser('tools', help='list, or download, the missing tools (Android NDK, .NET SDK, platform-tools) from Google and Microsoft')
     t.add_argument('--download', action='store_true', help='download and unpack them into the nx2android folder (you accept their licenses)')
@@ -203,14 +214,59 @@ def cmd_port(a):
 
 
 def cmd_install(a):
-    from porter import config, datapack, install, toolchain
+    from porter import bundle, config, install, toolchain
     from porter.upstream import BuildError, PROG
     def go():
-        data = Path(a.data).resolve()
+        src = Path(a.data).resolve()
+        cfg = config.load()
+        if bundle.is_bundle(src):
+            if a.apk: raise BuildError('--apk is not used with a one-file port (.nx2a): the file holds the APK')
+            man = bundle.read_manifest(src)
+            PROG.plan(2)   # unpacking beside the file, then the install
+            PROG.stage('unpack', step=f'unpacking {src.name}', done=0, total=man.get('bytes', 0) + man.get('apk_bytes', 0), unit='B')
+            with bundle.unpack(src, progress=lambda d, t: PROG.set(done=d, total=t, unit='B')) as (apk, data):
+                install.install(apk, data, toolchain.find_adb(cfg), a.device or cfg.get('device'), replace_signer=a.replace_signer,
+                                romfs_at=a.romfs_at, romfs_push=a.romfs_push)
+            return
+        data = src
         apk = Path(a.apk) if a.apk else data.with_name(data.name.removesuffix('-data') + '.apk')
         PROG.plan(1)
-        cfg = config.load()
         install.install(apk, data, toolchain.find_adb(cfg), a.device or cfg.get('device'), replace_signer=a.replace_signer, romfs_at=a.romfs_at, romfs_push=a.romfs_push)
+    return _with_progress(a.progress, go)
+
+
+def cmd_library(a):
+    from porter import config, library, paths, toolchain
+    from porter.adb import Adb, AdbError
+    from porter.upstream import BuildError, PROG, say
+    def go():
+        cfg = config.load(); exe = toolchain.find_adb(cfg); dev = a.device or cfg.get('device')
+        try: adb = Adb(exe, dev, log=say); adb.pick()
+        except AdbError as e: raise BuildError(str(e)) from e
+        if a.install:
+            PROG.plan(3)   # pull, unpack, install
+            library.install_item(adb, a.install, paths.user_dir() / 'library', device=dev,
+                                 replace_signer=a.replace_signer, romfs_at=a.romfs_at, romfs_push=a.romfs_push)
+            return
+        rows = library.scan(adb, a.folder or library.FOLDERS)
+        if a.json: _print_json(rows)
+        else:
+            for r in rows: print(f'{r["name"]:40} {r["bytes"] / 2**20:10.1f} MB  {r["path"]}')
+            if not rows: print('no .nx2a in the Quark download folders on the device: download one in the Quark app first')
+    return _with_progress(a.progress, go)
+
+
+def cmd_bundle(a):
+    from porter import bundle
+    from porter.upstream import PROG, say
+    def go():
+        apk, data = Path(a.apk).resolve(), Path(a.data).resolve()
+        out = Path(a.out).resolve() if a.out else data.with_name(apk.stem + bundle.SUFFIX)
+        PROG.plan(1)
+        PROG.stage('bundle', step=f'packing {apk.name} and {data.name}', done=0, total=0, unit='B')
+        man = bundle.make(apk, data, out, progress=lambda d, t: PROG.set(done=d, total=t, unit='B'))
+        PROG.end(f'{out.name}, {out.stat().st_size / 2**30:.1f} GB, {man["files"]:,} files')
+        say(f'one file: {out} (porter install {out.name})')
     return _with_progress(a.progress, go)
 
 
@@ -308,4 +364,4 @@ def cmd_driver(a):   # porter driver and porter host: the installed APK rebuilt 
 def main(argv):
     if hasattr(sys.stdout, 'reconfigure'): sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # game names and progress bars on a Windows console
     a = _parser().parse_args(argv)
-    return {'doctor': cmd_doctor, 'profiles': cmd_profiles, 'drivers': cmd_drivers, 'inspect': cmd_inspect, 'port': cmd_port, 'install': cmd_install, 'devices': cmd_devices, 'tools': cmd_tools, 'config': cmd_config, 'saves': cmd_saves, 'driver': cmd_driver, 'host': cmd_driver}[a.cmd](a)
+    return {'doctor': cmd_doctor, 'profiles': cmd_profiles, 'drivers': cmd_drivers, 'inspect': cmd_inspect, 'port': cmd_port, 'install': cmd_install, 'bundle': cmd_bundle, 'library': cmd_library, 'devices': cmd_devices, 'tools': cmd_tools, 'config': cmd_config, 'saves': cmd_saves, 'driver': cmd_driver, 'host': cmd_driver}[a.cmd](a)

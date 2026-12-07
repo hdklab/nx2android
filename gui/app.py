@@ -1,5 +1,6 @@
-# The nx2android desktop app: four tabs over porter.
+# The nx2android desktop app: five tabs over porter.
 #   Port   pick the game folder (porter inspect), options, Port (porter port --progress json): the stage list, the current stage's bar, the log; then open or install the result
+#   Library  the one-file ports (.nx2a) downloaded on the phone (Quark), installed from here (porter library): the file is pulled, unpacked and installed over adb
 #   Setup  the tools a port needs (porter doctor), downloading the missing ones (porter tools --download), and the saved settings (porter.config): prod.keys, the NDK,
 #          dotnet, adb, the output folder, the device
 #   Games  the game profiles (porter profiles --all)
@@ -95,6 +96,10 @@ class PortTab(QWidget):
         refresh = QPushButton('Refresh'); refresh.clicked.connect(self.refresh_devices)
         dev = QWidget(); dh = QHBoxLayout(dev); dh.setContentsMargins(0, 0, 0, 0); dh.addWidget(self.install); dh.addWidget(self.device, 1); dh.addWidget(refresh)
         self.replace_signer = QCheckBox('Replace an app of the same package signed with another key (uninstalls it first: its saves are deleted)')
+        self.bundle = QCheckBox('Pack the APK and the game data into one file (.nx2a)')   # porter port --bundle
+        self.bundle.setToolTip('One file to copy, keep or hand over: it holds the APK and the data pack, and Install on device reads it as one file.\n'
+                               'Android cannot install the data inside the APK itself (its package installer refuses an APK of more than 4 GB), so the\n'
+                               'one-file port is unpacked beside itself when installed.')
         self.romfs_at = QLineEdit(); self.romfs_at.setPlaceholderText('as the device has it (an earlier install\'s folder, else the app\'s files folder)')   # porter install --romfs-at
         romfs_tip = ('A folder on the device that already holds this game version\'s RomFS (a dump an emulator reads, e.g. /sdcard/<dump>/romfs),\n'
                      'which the app then reads instead of a copy in its own files folder (7 to 18 GB less). The installer checks the folder and gives the app All files access.\n'
@@ -140,7 +145,7 @@ class PortTab(QWidget):
                              'Auto: 8 GB for a game version the profile was not tested with, none for a tested one.\n'
                              'Raise it (16, 24 …) if the game still runs out. It uses no memory and does not change the speed.')
         f.addRow('App name', self.app_name); f.addRow('Game language', self.language)
-        f.addRow('Output folder', path_row(self.out, self.pick_out)); f.addRow('Device', dev); f.addRow('', self.replace_signer)
+        f.addRow('Output folder', path_row(self.out, self.pick_out)); f.addRow('Device', dev); f.addRow('', self.replace_signer); f.addRow('', self.bundle)
         f.addRow('RomFS on the device', romfs); f.addRow('', self.romfs_push); sd_row = QWidget(); sr = QHBoxLayout(sd_row); sr.setContentsMargins(0, 0, 0, 0); sr.addWidget(self.romfs_sd); sr.addWidget(self.romfs_sd_warn); sr.addStretch(1)
         f.addRow('', sd_row)
         f.addRow('Package', self.package); f.addRow('versionCode offset', self.vercode); f.addRow('Extra address space', headroom)
@@ -267,6 +272,7 @@ class PortTab(QWidget):
         if self.app_name.text().strip(): args += ['--app-name', self.app_name.text().strip()]
         if self.language.currentData(): args += ['--language', self.language.currentData()]
         if self.out.text().strip(): args += ['--out', self.out.text().strip()]
+        if self.bundle.isChecked(): args.append('--bundle')
         if self.install.isChecked():
             args.append('--install')
             if self.device.currentData(): args += ['--device', self.device.currentData()]
@@ -574,13 +580,89 @@ class SavesTab(QWidget):
         call_json(self, ['saves', 'import', src, '--package', self.pkg(), '--json'], self.done('the import'))
 
 
+# ---------------- Library ----------------
+class LibraryTab(QWidget):
+    """The one-file ports (.nx2a) downloaded on the phone (the Quark app's download folder). Install one from here: the file is pulled to this
+    PC, unpacked and installed over adb, which is the only way the game's data reaches its files folder (Android keeps app data private)."""
+    def __init__(self, win):
+        super().__init__()
+        self.win, self.rows, self.result = win, [], None
+        self.porter = Porter(self); self.porter.event.connect(self.on_event); self.porter.finished.connect(self.on_finished)
+        v = QVBoxLayout(self)
+        lab = QLabel('One-file ports (<code>.nx2a</code>) downloaded on the phone, usually with the Quark app (its downloads are in '
+                     '<code>Download/QuarkDownloads</code>). <b>Install</b> pulls the file to this PC, unpacks it and installs the app and its data on the device. '
+                     'The phone\'s own apps cannot write another app\'s data folder, so the install runs here over adb.')
+        lab.setWordWrap(True); lab.setTextFormat(Qt.RichText); v.addWidget(lab)
+        row = QHBoxLayout(); self.refresh_btn = QPushButton('Refresh'); self.refresh_btn.clicked.connect(self.refresh)
+        self.install_btn = QPushButton('Install'); self.install_btn.clicked.connect(self.install); self.install_btn.setEnabled(False)
+        row.addWidget(self.refresh_btn); row.addWidget(self.install_btn); row.addStretch(1); v.addLayout(row)
+        self.table = QTableWidget(0, 3); self.table.setHorizontalHeaderLabels(['Game', 'Size', 'On the phone'])
+        self.table.verticalHeader().setVisible(False); self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectRows); self.table.setSelectionMode(QTableWidget.SingleSelection)
+        hh = self.table.horizontalHeader(); hh.setSectionResizeMode(0, QHeaderView.Stretch); hh.setSectionResizeMode(1, QHeaderView.ResizeToContents); hh.setSectionResizeMode(2, QHeaderView.Stretch)
+        self.table.itemSelectionChanged.connect(self.pick)
+        v.addWidget(self.table, 1)
+        self.step = QLabel(''); self.prog = QProgressBar(); self.prog.setRange(0, 1000); self.prog.setValue(0)
+        v.addWidget(self.step); v.addWidget(self.prog)
+        self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMaximumBlockCount(2000); v.addWidget(self.log)
+        self.refresh()
+
+    def refresh(self):
+        if self.porter.running(): return
+        self.rows = []; self.table.setRowCount(0); self.install_btn.setEnabled(False)
+        self.step.setText('looking for .nx2a files on the phone…'); self.prog.setRange(0, 0)
+        call_json(self, ['library', '--json'], self.got)
+
+    def got(self, rows, code):
+        self.prog.setRange(0, 1000); self.prog.setValue(0)
+        if not isinstance(rows, list):
+            self.step.setText('[RED] ' + str((rows or {}).get('error', 'porter library failed'))); return
+        self.rows = rows; self.table.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            for j, text in enumerate((Path(r['name']).stem, size(r['bytes']), r['path'])): self.table.setItem(i, j, QTableWidgetItem(text))
+        self.step.setText(f'{len(rows)} one-file port(s) on the phone. Choose one and press Install.' if rows else
+                          'No .nx2a on the phone: download a game in the Quark app first (its downloads are in Download/QuarkDownloads).')
+
+    def pick(self):
+        self.install_btn.setEnabled(self.table.currentRow() >= 0 and not self.porter.running())
+
+    def install(self):
+        row = self.table.currentRow()
+        if row < 0 or row >= len(self.rows) or self.porter.running(): return
+        r = self.rows[row]
+        if QMessageBox.question(self, 'Install', f'Install {r["name"]} on the device?\n\nThe file is pulled to this PC, unpacked and installed. This can take a while for a large game.') != QMessageBox.Yes: return
+        self.log.clear(); self.step.setText('starting…'); self.prog.setRange(0, 0); self.install_btn.setEnabled(False); self.refresh_btn.setEnabled(False)
+        self.porter.start(['library', '--install', r['path'], '--progress', 'json'])
+
+    def on_event(self, ev):
+        e = ev.get('ev')
+        if e == 'stage':
+            self.step.setText(f'[{ev["k"]}/{ev["n"]}] {ev["name"]}' + (f' · {ev["step"]}' if ev.get('step') else '')); self.prog.setRange(0, 0)
+        elif e == 'progress':
+            done, total = ev.get('done'), ev.get('total')
+            count = f' · {size(done)} / {size(total)}' if total and done is not None else ''
+            self.step.setText(f'{ev["name"]}' + (f' · {ev["step"]}' if ev.get('step') else '') + count)
+            if ev.get('frac') is not None: self.prog.setRange(0, 1000); self.prog.setValue(int(ev['frac'] * 1000))
+            else: self.prog.setRange(0, 0)
+        elif e == 'stage_end':
+            self.prog.setRange(0, 1000); self.prog.setValue(1000 if ev.get('ok', True) else 0)
+            if ev.get('summary'): self.log.appendPlainText(f'{ev["name"]}: {ev["summary"]}')
+        elif e == 'say':
+            msg = str(ev.get('msg', '')); self.log.appendPlainText(msg.removeprefix('[RED] '))
+        elif e == 'result': self.result = ev
+
+    def on_finished(self, code):
+        self.refresh_btn.setEnabled(True); self.pick()
+        self.step.setText('installed: open the game on the device' if code == 0 else 'failed (the log says why)')
+
+
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle('nx2android'); self.resize(997, 820)
         self.tabs = QTabWidget()
-        self.port = PortTab(self); self.setup = SetupTab(self); self.games = GamesTab(); self.saves = SavesTab()
-        self.tabs.addTab(self.port, 'Port'); self.tabs.addTab(self.setup, 'Setup'); self.tabs.addTab(self.games, 'Games'); self.tabs.addTab(self.saves, 'Saves')
+        self.port = PortTab(self); self.setup = SetupTab(self); self.games = GamesTab(); self.saves = SavesTab(); self.library = LibraryTab(self)
+        self.tabs.addTab(self.port, 'Port'); self.tabs.addTab(self.library, 'Library'); self.tabs.addTab(self.setup, 'Setup'); self.tabs.addTab(self.games, 'Games'); self.tabs.addTab(self.saves, 'Saves')
         self.setCentralWidget(self.tabs)
         self.first = True
 

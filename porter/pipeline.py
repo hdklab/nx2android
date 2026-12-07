@@ -7,7 +7,7 @@ import hashlib, importlib.util, json, os, re, shlex, shutil, sys, time, tracebac
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from porter import config, datapack, drivers, dumps, fpslocker, install, mods, paths, profiles, product_cache, romfs_pack, toolchain
+from porter import bundle, config, datapack, drivers, dumps, fpslocker, install, mods, paths, profiles, product_cache, romfs_pack, toolchain
 from porter.adb import NO_ADB, Adb, AdbError
 from porter.paths import DM, NXNATIVE
 from porter.upstream import BuildError, PROG, android_profile, game, nacp, nsp, profile_guess, say, trinity, uepak
@@ -54,6 +54,7 @@ class Options:
     folder: Path                       # the game's folder: the base game, its updates and DLC
     keys: Path = None                  # prod.keys
     out: Path = None                   # where the APK and the data pack go (default: the game folder)
+    bundle: bool = False               # also pack the APK and the data pack into one file (<App>.nx2a), which `porter install` reads
     version: str = ''                  # v<N> to pack (default: the newest in the folder)
     language: str = ''                 # a code, a name or system (default: English)
     app_name: str = ''                 # the launcher label (default: the game's name in its control data)
@@ -311,7 +312,7 @@ class Port:
 
         try:
             self.inputs()
-            PROG.plan(1 + len(self.versions) + bool(self.fam['dlc']) + bool(o.firmware and self.ap.sysdata) + bool(o.fps60) + bool(o.mods) + 6 + bool(o.install))   # nx_extract, the versions, the DLC, the system data, 60 fps, mods, rewrite / split / Vulkan shaders / host / APK / data, install (unpack adds its own)
+            PROG.plan(1 + len(self.versions) + bool(self.fam['dlc']) + bool(o.firmware and self.ap.sysdata) + bool(o.fps60) + bool(o.mods) + 6 + bool(o.bundle) + bool(o.install))   # nx_extract, the versions, the DLC, the system data, 60 fps, mods, rewrite / split / Vulkan shaders / host / APK / data, bundle, install (unpack adds its own)
             self.extract()
         finally: self.drop_unpacked()   # a failed run leaves no decompressed dumps behind either
         self.check_graphics()
@@ -323,11 +324,12 @@ class Port:
         self.host()
         self.apk()
         self.data()
+        if o.bundle: self.make_bundle()
         if o.install: self.install()
         nsp.rmtree(self.work / 'tmp')
         self.result.update(title_id=self.g.id, name=self.app_name, package=self.package, version=self.pkg_ver, display=self.display, language=self.lang,
                            status=self.ap.status, derived=bool(self.derived), installed=bool(o.install))
-        say(f'done: {self.result["apk"]} and {self.result["data"]}')
+        say(f'done: {self.result["apk"]} and {self.result["data"]}' + (f', one file: {self.result["bundle"]}' if o.bundle else ''))
         if self.derived: say(f'[RED] {self.derived}: the port is built from a derived profile and may not run as the profile\'s tested version does'
                              + (f'; {self.derived_mem}' if self.derived_mem else ''))
         for x in self.lost: say(f'[RED] {x}')
@@ -1184,6 +1186,15 @@ class Port:
             nsp.run([PY, DM / 'tools/make_ext_font.py', ttf, letters], self.logs / 'make_ext_font.log', env=self.env)
             kf.write_text(f'{key}\n')
         return [f'DM_SHARED_FONT_EXT={datapack.files_folder(self.package)}/nintendo_ext.ttf'], {'nintendo_ext.ttf': ttf}
+
+    # ---- bundle: the APK and the data pack as one file ----
+    def make_bundle(self):
+        PROG.stage('bundle')
+        out = self.o.out / f'{app_stem(self.g, self.app_name)}{bundle.SUFFIX}'
+        man = bundle.make(self.apk_path, self.data_path, out,
+                          progress=lambda d, t: PROG.set(step='packing the APK and the data', done=d, total=t, unit='B'))
+        self.result['bundle'] = str(out)
+        PROG.end(f'{out.name}, {out.stat().st_size / 2**30:.1f} GB, {man["files"]:,} files')
 
     # ---- install (optional) ----
     def install(self):
