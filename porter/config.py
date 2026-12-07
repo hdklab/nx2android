@@ -14,6 +14,7 @@ KEYS = {
     'device': 'adb serial of the device to install on (empty = the only one connected)',
     'language': 'game language code (empty = English)',
     'turnip': "Mesa's Turnip Vulkan driver (libvulkan_freedreno.so) for profiles with vulkan_driver turnip (empty = tools/turnip)",
+    'drivers': "folder of the Vulkan drivers a port can pack (empty = devtools/drivers, else tools/drivers): porter drivers lists them by phone",
 }
 
 

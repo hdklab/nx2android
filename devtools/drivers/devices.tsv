@@ -1,0 +1,5 @@
+﻿# The Android phones a driver is for, one row each: `porter drivers` lists them, and the Port tab shows a driver by its phones.
+# Phone	GPU	Driver	Note
+iQOO 13	Adreno 830	turnip-a8xx	Android 16, tested 2026-12-07: the device's own driver 512.800.73 draws some Fire Emblem Engage battle scenes black
+Galaxy S25 Ultra	Adreno 830	turnip-a8xx	same GPU as the tested phone; this driver not tested on it
+Legion Y700 (2025)	Adreno 830	turnip-a8xx	same GPU as the tested phone; this driver not tested on it

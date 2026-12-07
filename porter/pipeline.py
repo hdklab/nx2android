@@ -7,7 +7,7 @@ import hashlib, importlib.util, json, os, re, shlex, shutil, sys, time, tracebac
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from porter import config, datapack, dumps, fpslocker, install, mods, paths, profiles, product_cache, romfs_pack, toolchain
+from porter import config, datapack, drivers, dumps, fpslocker, install, mods, paths, profiles, product_cache, romfs_pack, toolchain
 from porter.adb import NO_ADB, Adb, AdbError
 from porter.paths import DM, NXNATIVE
 from porter.upstream import BuildError, PROG, android_profile, game, nacp, nsp, profile_guess, say, trinity, uepak
@@ -279,9 +279,10 @@ class Port:
         version_code('v0', o.vercode_offset); alias_headroom_gb(o.alias_headroom)   # an offset or headroom out of range fails now, not after the shaders
         self.driver_system = str(o.vulkan_driver) == 'system'   # --vulkan-driver system: the device's driver even when the profile asks for Turnip
         if self.driver_system: o.vulkan_driver = None
-        if o.vulkan_driver:
-            o.vulkan_driver = Path(o.vulkan_driver).expanduser().resolve()
-            if not o.vulkan_driver.is_file() or o.vulkan_driver.suffix != '.so': raise BuildError(f'--vulkan-driver: not a .so library: {o.vulkan_driver}')
+        if o.vulkan_driver:   # a .so, or a driver's name or folder (devtools/drivers: porter drivers lists them)
+            o.vulkan_driver = Path(drivers.library(o.vulkan_driver, self.cfg.get('drivers'))).expanduser().resolve()
+            if not o.vulkan_driver.is_file() or o.vulkan_driver.suffix != '.so':
+                raise BuildError(f'--vulkan-driver: not a .so library, nor a driver under {drivers.folder(self.cfg.get("drivers"))} (porter drivers lists them): {o.vulkan_driver}')
         if o.pipelines:   # the prewarm reads it beside the device's own record (gfx_vk_exec_pipelines.inc prewarm_start): checked here, so a wrong file fails the port, not the boot
             o.pipelines = Path(o.pipelines).expanduser().resolve()
             head = o.pipelines.read_bytes()[:8] if o.pipelines.is_file() else b''

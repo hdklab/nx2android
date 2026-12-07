@@ -26,7 +26,7 @@ The app:
 python -m gui
 ```
 
-Check the **Setup** tab, choose the game's folder (the base game NSP, XCI, NSZ or XCZ, its update and DLC) on the **Port** tab, and click **Port**.
+Check the **Setup** tab, choose the game's folder (the base game NSP, XCI, NSZ or XCZ, its update and DLC) on the **Port** tab, and click **Port**. **Vulkan driver** lists the drivers in `devtools/drivers/` by the Android phone each is for (`python -m porter drivers`), as the command line's `--vulkan-driver <name>` does; the device's own driver is the default.
 
 The base game, its update and the DLC may be separate files, or one merged dump (a rebuilt card, "(1G+1U)"): porter reads every title a dump carries from its tickets and
 content-meta headers and takes the update and the DLC from the same file (nx_extract picks the NCAs from the dump's content metas). As with a separate update file, the update
@@ -99,7 +99,7 @@ It refuses when the game's code on the device was rewritten with other rewriter 
 - `gui/`: the desktop app (`python -m gui`).
 - `nxnative/`: our fork of nxnative (see [nxnative](#nxnative)), with the Android runtime in `nxnative/dm/android/` and the game profiles in `nxnative/dm/games/`.
 - `packaging/`: the player's bundle (`python packaging/build_bundle.py`).
-- `devtools/`: scripts for bringing up a game on a connected device (`devtools/device.json` names the device: `{"serial": "...", "package": "..."}`); `devtools/drivers/` holds the Vulkan drivers a port packs with `--vulkan-driver`, with their provenance ([README](../devtools/drivers/README.md)).
+- `devtools/`: scripts for bringing up a game on a connected device (`devtools/device.json` names the device: `{"serial": "...", "package": "..."}`); `devtools/drivers/` holds the Vulkan drivers a port packs with `--vulkan-driver`, with their provenance, and `devices.tsv` names the Android phones each is for (`porter drivers` lists them; the Port tab offers them by phone) ([README](../devtools/drivers/README.md)).
 - `probes/`, `RESEARCH.md`: the feasibility study and the first on-device probes.
 - `.githooks/`: the commit-msg hook (see [Commit messages](#commit-messages)).
 

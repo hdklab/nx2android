@@ -7,6 +7,7 @@ def _parser():
     ap = argparse.ArgumentParser(prog='porter', description='Port your own Switch game files to an Android app (docs/ARCHITECTURE.md).')
     sub = ap.add_subparsers(dest='cmd', required=True)
     d = sub.add_parser('doctor', help='check the tools a port needs'); d.add_argument('--json', action='store_true'); d.add_argument('-k', '--keys')
+    dv = sub.add_parser('drivers', help='the Vulkan drivers a port can pack, and the Android phones each is for'); dv.add_argument('--json', action='store_true')
     p = sub.add_parser('profiles', help='list the games the tool can port'); p.add_argument('--all', action='store_true', help='also the iOS profiles not ported to Android'); p.add_argument('--json', action='store_true')
     i = sub.add_parser('inspect', help='what a game folder holds and whether it can be ported'); i.add_argument('folder', help="the game's folder, or one dump file (a merged NSP / XCI carries the base game, update and DLC)"); i.add_argument('--json', action='store_true')
     i.add_argument('-k', '--keys', help='prod.keys (default: the configured one): reads the title ID of a dump with no [title ID] in its name')
@@ -45,7 +46,8 @@ def _parser():
     po.add_argument('--vulkan-driver', default=None, metavar='FILE',
                     help='an arm64 Vulkan driver library (.so, such as Mesa\'s Turnip for Adreno) to pack in the APK and use instead of the device\'s own driver '
                          '(DM_VK_DRIVER in env.txt); the app falls back to the device\'s driver when the library does not load. A library not named lib*.so '
-                         '(vulkan.purple.so) is packed as lib<name>, the only names Android extracts. A profile with vulkan_driver turnip gets Turnip without it (porter config turnip); '
+                         '(vulkan.purple.so) is packed as lib<name>, the only names Android extracts. A driver\'s name or folder under the drivers folder (porter drivers lists them, '
+                         'by the phones each is for) takes the place of its library. A profile with vulkan_driver turnip gets Turnip without it (porter config turnip); '
                          '"system" keeps the device\'s driver')
     po.add_argument('--shared-font', default=None, metavar='FILE',
                     help='a TrueType font (.ttf, one font, not a collection) to pack as the system font the game asks for, instead of the device\'s Roboto: one with CJK '
@@ -125,6 +127,20 @@ def cmd_profiles(a):
     rows = profiles.all_entries(android_only=not a.all)
     if a.json: _print_json([r.as_dict() for r in rows]); return 0
     for r in rows: print(f'{r.id}  {r.status:12} {r.name}' + (f'  ({r.tested})' if r.tested else ''))
+    return 0
+
+
+def cmd_drivers(a):
+    from porter import config, drivers
+    root = drivers.folder(config.load().get('drivers'))
+    rows = drivers.scan(root)
+    if a.json: _print_json([r.as_dict() for r in rows]); return 0
+    if not rows: print(f'no driver in {root}: add a folder holding its lib*.so and meta.json, and its phones in devices.tsv (devtools/drivers/README.md)'); return 0
+    for r in rows:
+        print(f'{r.name:16} {r.title}  {r.library.name}' + (f'  {r.meta["driverVersion"]}' if r.meta.get('driverVersion') else ''))
+        for phone, gpu, _, note in r.phones: print(f'{"":17} {phone} ({gpu})' + (f': {note}' if note else ''))
+        if not r.phones: print(f'{"":17} no phone recorded in {drivers.DEVICES}')
+    print(f'({root})')
     return 0
 
 
@@ -269,14 +285,15 @@ def cmd_saves(a):
 
 def cmd_driver(a):   # porter driver and porter host: the installed APK rebuilt without the game files
     import contextlib
-    from porter import config, driver, host, paths, saves, toolchain
+    from porter import config, driver, drivers, host, paths, saves, toolchain
     from porter.upstream import BuildError
     try:
         with contextlib.redirect_stdout(sys.stderr if a.json else sys.stdout):   # with --json, stdout is the one JSON document
             cfg = config.load(); adb = saves.connect(toolchain.find_adb(cfg), a.device or cfg.get('device'))
             lock = adb.hold(paths.user_dir())   # they reinstall the APK: not while porter install runs on the device
             try:
-                out = driver.swap(adb, saves.pick_app(adb, a.package), None if a.system else a.library) if a.cmd == 'driver' else \
+                lib = None if a.system else drivers.library(a.library, cfg.get('drivers'))   # a .so, or a driver's name or folder (porter drivers)
+                out = driver.swap(adb, saves.pick_app(adb, a.package), lib) if a.cmd == 'driver' else \
                       host.update(adb, saves.pick_app(adb, a.package), a.jobs)
             finally:
                 if lock: lock.close()
@@ -291,4 +308,4 @@ def cmd_driver(a):   # porter driver and porter host: the installed APK rebuilt 
 def main(argv):
     if hasattr(sys.stdout, 'reconfigure'): sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # game names and progress bars on a Windows console
     a = _parser().parse_args(argv)
-    return {'doctor': cmd_doctor, 'profiles': cmd_profiles, 'inspect': cmd_inspect, 'port': cmd_port, 'install': cmd_install, 'devices': cmd_devices, 'tools': cmd_tools, 'config': cmd_config, 'saves': cmd_saves, 'driver': cmd_driver, 'host': cmd_driver}[a.cmd](a)
+    return {'doctor': cmd_doctor, 'profiles': cmd_profiles, 'drivers': cmd_drivers, 'inspect': cmd_inspect, 'port': cmd_port, 'install': cmd_install, 'devices': cmd_devices, 'tools': cmd_tools, 'config': cmd_config, 'saves': cmd_saves, 'driver': cmd_driver, 'host': cmd_driver}[a.cmd](a)

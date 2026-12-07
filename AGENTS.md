@@ -7,6 +7,7 @@ Every coding agent reads this file: Codex, Hermes Agent and others load it by it
 Python 3.11+; `python -m pip install -r requirements.txt` (PySide6 only for the GUI; the CLI runs without it). `python -m porter tools --download` fetches the NDK r27c, .NET SDK 10 and platform-tools into the git-ignored `tools/`, which only the main checkout holds; `prod.keys` is the player's own.
 
 - `python -m porter doctor` — tools and keys check before anything else.
+- `python -m porter drivers` — the Vulkan drivers a port can pack (`devtools/drivers/`), with the Android phones each is for; `--vulkan-driver` takes a driver's name as well as its `.so`.
 - `python -m porter profiles` / `inspect <folder>` — what can be ported, and what a dump holds.
 - `python -m porter port "<game folder>" -k "<prod.keys>" [--install] [--jobs N] [--experimental] [-o <out>]` — the pipeline; `--experimental` for a game with no profile.
 - `python -m porter install <App>-data [--apk <apk>] [--romfs-at <device folder>]`, `saves list|export|import <folder>`, `driver <libvulkan.so>|--system --package <pkg>`, `host --package <pkg>` — work on a port already on the device, without the game files.

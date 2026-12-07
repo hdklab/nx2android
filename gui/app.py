@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox, QSplitter, QStyle, QTableWidget, QTableWidgetItem,
                                QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from porter import config
+from porter import config, drivers
 from gui.runner import Porter, call_json
 
 LANGUAGES = [('', 'English (default)'), ('ja', 'Japanese'), ('fr', 'French'), ('de', 'German'), ('it', 'Italian'), ('es', 'Spanish'), ('nl', 'Dutch'), ('pt', 'Portuguese'),
@@ -110,10 +110,10 @@ class PortTab(QWidget):
         self.fps60 = QCheckBox('60 fps (the profile\'s own frame-rate cap, else the community\'s FPSLocker-Warehouse config of the game\'s build, fetched from GitHub)')
         self.touch = QCheckBox('Touch game: start with the on-screen gamepad hidden, so every touch but the menu button\'s goes to the game (the pause menu shows it again)')   # porter port --touch
         self.no_menu_button = QCheckBox('No menu button: hide the on-screen menu button; the Back gesture or key, or a controller\'s Home/Menu key, opens the menu (port again to show it)')   # porter port --no-menu-button
-        self.driver = QLineEdit(); self.driver.setPlaceholderText('the device\'s own')   # porter port --vulkan-driver
-        self.driver.setToolTip('A Vulkan driver library (.so) to pack in the APK and use instead of the device\'s own,\n'
-                               'such as Mesa\'s Turnip for Adreno GPUs. Empty: the device\'s driver.\n'
-                               'If the library does not load on the device, the app uses the device\'s driver.')
+        self.driver = QComboBox(); self.driver.setEditable(True); self.driver.setInsertPolicy(QComboBox.NoInsert); self.driver.setMinimumWidth(260)   # porter port --vulkan-driver
+        self.driver.setToolTip('A Vulkan driver to pack in the APK and use instead of the device\'s own, such as Mesa\'s Turnip for Adreno GPUs.\n'
+                               'The list holds the drivers in devtools/drivers by the Android phones each is for (porter drivers); type a .so or Browse for another.\n'
+                               'The device\'s own: no driver packed. If the library does not load on the device, the app uses the device\'s driver.')
         self.shared_font = QLineEdit(); self.shared_font.setPlaceholderText('the device\'s Roboto')   # porter port --shared-font
         self.shared_font.setToolTip('A TrueType font (.ttf) to pack as the system font the game asks for.\n'
                                     'One with CJK characters shows the Chinese and Korean text of a game that draws it with the system font.')
@@ -174,7 +174,7 @@ class PortTab(QWidget):
         split.addWidget(self.stages); split.addWidget(self.log); split.setSizes([180, 220])
         v.addWidget(split, 1)
         self.tick = QTimer(self); self.tick.timeout.connect(self.on_tick); self.tick.start(1000)
-        self.refresh_devices()
+        self.refresh_drivers(); self.refresh_devices()
 
     # ---- the game folder ----
     def pick_folder(self):
@@ -187,8 +187,8 @@ class PortTab(QWidget):
         if p: self.folder.setText(p); self.inspect()
 
     def pick_driver(self):
-        p = QFileDialog.getOpenFileName(self, 'Vulkan driver', self.driver.text() or str(Path.home()), 'Vulkan driver (*.so)')[0]
-        if p: self.driver.setText(p)
+        p = QFileDialog.getOpenFileName(self, 'Vulkan driver', self.driver.currentText() or str(Path.home()), 'Vulkan driver (*.so)')[0]
+        if p: self.driver.setEditText(p)
 
     def pick_shared_font(self):
         p = QFileDialog.getOpenFileName(self, 'System font', self.shared_font.text() or str(Path.home()), 'TrueType font (*.ttf)')[0]
@@ -241,6 +241,12 @@ class PortTab(QWidget):
         i = self.info or {}
         self.port_btn.setEnabled(bool(i.get('supported') or (i.get('experimental') and self.experimental.isChecked())) and not self.porter.running())
 
+    def refresh_drivers(self):
+        root = drivers.folder(config.load().get('drivers'))
+        self.driver.clear(); self.driver.addItem("the device's own", '')
+        for d in drivers.scan(root): self.driver.addItem(d.label(), str(d.library))
+        self.driver.setCurrentIndex(0)
+
     def refresh_devices(self):
         cur = self.device.currentData() or config.load().get('device')
         def got(rows, code):
@@ -273,7 +279,8 @@ class PortTab(QWidget):
         if self.touch.isChecked(): args.append('--touch')
         if self.no_menu_button.isChecked(): args.append('--no-menu-button')
         if self.mt_replay.isChecked(): args.append('--mt-replay')
-        if self.driver.text().strip(): args += ['--vulkan-driver', self.driver.text().strip()]
+        drv = self.driver.currentData() if self.driver.currentText() == self.driver.itemText(self.driver.currentIndex()) else self.driver.currentText().strip()
+        if drv: args += ['--vulkan-driver', drv]
         if self.shared_font.text().strip(): args += ['--shared-font', self.shared_font.text().strip()]
         for m in filter(None, (x.strip() for x in self.mods.text().split(MOD_SEP.strip()))): args += ['--mod', m]
         aspect = self.aspect.currentData() if self.aspect.currentText() == self.aspect.itemText(self.aspect.currentIndex()) else self.aspect.currentText().strip()
