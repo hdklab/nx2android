@@ -40,4 +40,4 @@ Tested on the AYN Thor (Adreno 740) with a Turnip Vulkan driver; Qualcomm's own 
 ## Quirks and known issues
 
 - The iQOO 13 rows are a derived profile: the XCI holds the base game, the update and two DLC in one file, so porter packed `v0` and the `main` build is E7E1382D5EB931B0, not the tested 8c08b971. The profile's `set_vSyncCount` patch is not registered for that build, and FPSLocker-Warehouse has no config for it, so `--fps60` adds nothing and the game runs at 30 fps. Supply the base game and the update as separate files to port the build the profile registers.
-- Battle scenes on the iQOO 13's own driver (Android 16, 512.800.73) draw black; Turnip v27.0.0-20261206 (A8xx) draws them. Switching back to the device's driver needs a port.
+- Battle scenes on the iQOO 13's own driver (Android 16, 512.800.73) draw black; Turnip v27.0.0-20261206 (A8xx) draws them, and that build is kept in [`devtools/drivers/turnip-a8xx`](../../../../devtools/drivers/README.md). Switching back to the device's driver needs a port.

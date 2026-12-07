@@ -99,7 +99,7 @@ It refuses when the game's code on the device was rewritten with other rewriter 
 - `gui/`: the desktop app (`python -m gui`).
 - `nxnative/`: our fork of nxnative (see [nxnative](#nxnative)), with the Android runtime in `nxnative/dm/android/` and the game profiles in `nxnative/dm/games/`.
 - `packaging/`: the player's bundle (`python packaging/build_bundle.py`).
-- `devtools/`: scripts for bringing up a game on a connected device (`devtools/device.json` names the device: `{"serial": "...", "package": "..."}`).
+- `devtools/`: scripts for bringing up a game on a connected device (`devtools/device.json` names the device: `{"serial": "...", "package": "..."}`); `devtools/drivers/` holds the Vulkan drivers a port packs with `--vulkan-driver`, with their provenance ([README](../devtools/drivers/README.md)).
 - `probes/`, `RESEARCH.md`: the feasibility study and the first on-device probes.
 - `.githooks/`: the commit-msg hook (see [Commit messages](#commit-messages)).
 
