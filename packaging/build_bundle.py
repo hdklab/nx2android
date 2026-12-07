@@ -25,6 +25,10 @@ def main():
     files = tracked('nxnative')   # the committed engine and profiles only: no local builds, keys or game files
     for f in files:
         d = APP / f; d.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(ROOT / f, d)
+    drivers = tracked('devtools/drivers')   # the Vulkan drivers a port can pack, as drivers/ beside the app (porter/drivers.py folder(): the app's own first)
+    for f in drivers:
+        rel = f.split('/', 2)[2]
+        d = APP / 'drivers' / rel; d.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(ROOT / f, d)
     for src, dst in (('packaging/INSTALL.md', 'INSTALL.md'), ('README.md', 'README.md'), ('docs/ARCHITECTURE.md', 'docs/ARCHITECTURE.md'), ('docs/DEVELOPMENT_GUIDE.md', 'docs/DEVELOPMENT_GUIDE.md'), ('nxnative/LICENSE', 'LICENSE')):
         (APP / dst).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(ROOT / src, APP / dst)
     shutil.copytree(ROOT / 'docs/images', APP / 'docs/images', dirs_exist_ok=True)   # the README's games table
@@ -33,7 +37,7 @@ def main():
     z = DIST / f'nx2android-{ver}-{PLATFORM}.zip'; z.unlink(missing_ok=True)
     if sys.platform == 'darwin': subprocess.run(['ditto', '-c', '-k', '--keepParent', str(APP), str(z)], check=True)   # keeps the Qt frameworks' symlinks, which zipfile copies as files
     else: shutil.make_archive(str(z.with_suffix('')), 'zip', DIST, 'nx2android')
-    print(f'{APP} ({len(files)} nxnative files)\n{z} ({z.stat().st_size / 2**20:.0f} MB)')
+    print(f'{APP} ({len(files)} nxnative files, {len(drivers)} driver files)\n{z} ({z.stat().st_size / 2**20:.0f} MB)')
 
 
 if __name__ == '__main__':

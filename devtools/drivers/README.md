@@ -12,7 +12,7 @@ Vulkan driver libraries a port can carry. A port packs one with `--vulkan-driver
 | `.gamedump/<App>/` | a game's dump and the port made from it | no (git-ignored) |
 | `devtools/device.json` | the device the `devtools/` scripts use | no (git-ignored) |
 
-The drivers folder is `devtools/drivers` in a checkout and `tools/drivers` where the player's bundle looks; `python -m porter config drivers <folder>` points the tool at another one.
+The drivers folder is `devtools/drivers` in a checkout and `drivers/` beside the player's bundle (`packaging/build_bundle.py` copies it there, so the app's Port tab lists them); `tools/drivers` beside a bundle, and `python -m porter config drivers <folder>`, add more.
 
 ## The drivers
 

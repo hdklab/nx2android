@@ -1,6 +1,6 @@
 # The Vulkan drivers a port can pack (--vulkan-driver): one folder per driver under devtools/drivers (<name>/ with a lib*.so and its release's meta.json), and the
 # Android phones each is for (devices.tsv: phone<TAB>GPU<TAB>driver<TAB>note). `porter drivers` lists them, and the Port tab offers them by phone instead of a path.
-import json
+import json, sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -9,10 +9,11 @@ DEVICES = 'devices.tsv'
 
 
 def folder(configured=''):
-    """The drivers folder: the `drivers` setting, else this checkout's devtools/drivers, else tools/drivers (where the player's bundle keeps them)"""
+    """The drivers folder: the `drivers` setting, else this checkout's devtools/drivers, else tools/drivers, else the bundle's own drivers/ (packaging/build_bundle.py copies them there)"""
     if configured: return Path(configured).expanduser()
     repo = Path(__file__).resolve().parent.parent
-    for d in (repo / 'devtools' / 'drivers', repo / 'tools' / 'drivers'):
+    app = Path(sys.executable).resolve().parent   # a PyInstaller bundle's folder (…/nx2android), which carries drivers/
+    for d in (repo / 'devtools' / 'drivers', repo / 'tools' / 'drivers', app / 'drivers', app / 'tools' / 'drivers'):
         if d.is_dir(): return d
     return repo / 'devtools' / 'drivers'
 
